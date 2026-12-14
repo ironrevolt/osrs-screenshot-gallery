@@ -1,0 +1,21 @@
+{
+  "name": "osrs-screenshot-gallery",
+  "version": "1.0.0",
+  "directories": {
+    "doc": "docs"
+  },
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "rebuild": "node scripts/build.mjs --force",
+    "serve": "npx --yes http-server docs -p 8080 -c-1"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "description": "Browse, search and chart your RuneLite screenshots in the browser. Nothing is uploaded.",
+  "dependencies": {
+    "sharp": "^0.33.5"
+  },
+  "type": "module",
+  "private": true
+}

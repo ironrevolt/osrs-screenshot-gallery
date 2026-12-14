@@ -1,0 +1,221 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>OSRS Screenshot Gallery</title>
+  <meta name="description" content="Browse, search and chart your RuneLite screenshots: boss kill counts, levels, collection log and more. Runs in your browser; nothing is uploaded.">
+  <meta property="og:title" content="OSRS Screenshot Gallery">
+  <meta property="og:description" content="Drag in your RuneLite screenshot folder to browse, search and chart it. Nothing is uploaded.">
+  <meta property="og:type" content="website">
+  <meta name="theme-color" content="#2b2114">
+  <link rel="icon" href="assets/logo.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="assets/styles.css">
+  <script>
+    // Apply a saved theme before first paint.
+    const t = localStorage.getItem("osrs-theme"); if (t) document.documentElement.dataset.theme = t;
+  </script>
+</head>
+<body>
+  <!-- Everything lives under #osrs-gallery, and every path is relative, so the
+       folder works at any subpath of a GitHub Pages site.
+       data-manifest: optional published set built by `npm run build`. Leave it
+       empty to run as a drop-your-folder tool only. -->
+  <div id="osrs-gallery" class="viz-root" data-manifest="" data-media="media/">
+    <header class="top">
+      <a class="brand" href="#/dashboard" aria-label="OSRS Screenshot Gallery home">
+        <img src="assets/logo.svg" alt="" width="28" height="28">
+        <span class="wordmark">OSRS <b>Screenshot Gallery</b></span>
+      </a>
+      <nav class="tabs" role="tablist" hidden>
+        <a href="#/dashboard" data-view="dashboard" role="tab">Dashboard</a>
+        <a href="#/gallery" data-view="gallery" role="tab">Gallery</a>
+      </nav>
+      <div class="controls">
+        <div class="source" id="source"></div>
+        <div id="account-ctl"></div>
+        <button class="link-btn" data-act="help">How it works</button>
+        <button class="icon-btn" id="theme-btn" title="Toggle light/dark" aria-label="Toggle light or dark theme">◐</button>
+      </div>
+    </header>
+
+    <p class="status" id="status" role="status" aria-live="polite"></p>
+
+    <main>
+      <section id="view-landing" class="landing" hidden>
+        <div class="hero">
+          <img src="assets/logo.svg" alt="" width="56" height="56">
+          <h1>Every screenshot RuneLite has taken, in one place</h1>
+          <p>Kill counts, level-ups, collection log slots, clues and pets, sorted and charted from your screenshot folder.</p>
+        </div>
+        <div class="dropzone">
+          <div class="dz-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24" width="36" height="36"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M12 10v6m-3-3 3 3 3-3" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          </div>
+          <h2>Drag your screenshot folder onto this page</h2>
+          <p>Your username folder, or the whole <code>screenshots</code> folder for every account.</p>
+          <div class="landing-actions">
+            <button class="btn primary" id="reopen" data-act="reopen" hidden></button>
+            <button class="btn" data-act="choose">Choose folder…</button>
+          </div>
+          <p class="private-note"><span aria-hidden="true">🔒</span> Nothing is uploaded. Your browser reads the files on your computer.</p>
+        </div>
+        <div class="howto-host"></div>
+      </section>
+
+      <section id="view-dashboard" class="view" hidden>
+        <div class="tiles" id="tiles"></div>
+
+        <article class="card wide">
+          <header class="card-h">
+            <div><h2>Activity</h2><p class="sub">Screenshots per day. Click a day to see it in the gallery.</p></div>
+            <button class="table-btn" data-table="heatmap">Table</button>
+          </header>
+          <div class="chart" id="heatmap"></div>
+        </article>
+
+        <article class="card wide">
+          <header class="card-h">
+            <div><h2>By month</h2><p class="sub">Screenshots per month by category. Click a month to see it in the gallery.</p></div>
+            <button class="table-btn" data-table="monthly">Table</button>
+          </header>
+          <div class="legend" id="monthly-legend"></div>
+          <div class="chart" id="monthly"></div>
+        </article>
+
+        <div class="row">
+          <article class="card">
+            <header class="card-h">
+              <div><h2 id="progress-title">Progress</h2><p class="sub">Kill count, level or clue count from each screenshot's filename. Click a point to open it.</p></div>
+              <button class="table-btn" data-table="progress">Table</button>
+            </header>
+            <select id="progress-pick" aria-label="Choose a boss, skill or clue tier"></select>
+            <div class="chart" id="progress"></div>
+          </article>
+
+          <article class="card">
+            <header class="card-h">
+              <div><h2>When you play</h2><p class="sub">Screenshots by weekday and hour, local time.</p></div>
+              <button class="table-btn" data-table="punch">Table</button>
+            </header>
+            <div class="chart" id="punch"></div>
+          </article>
+        </div>
+
+        <div class="row">
+          <article class="card">
+            <header class="card-h"><div><h2>Recent sessions</h2><p class="sub">Screenshots less than 3 hours apart count as one session.</p></div></header>
+            <ol class="sessions" id="sessions"></ol>
+          </article>
+          <article class="card">
+            <header class="card-h"><div><h2>Collection log</h2><p class="sub">Newest items first.</p></div></header>
+            <ol class="clog" id="clog"></ol>
+          </article>
+        </div>
+      </section>
+
+      <section id="view-gallery" class="view" hidden>
+        <div class="filters">
+          <input type="search" id="q" placeholder="Search bosses, items, skills, tasks…" autocomplete="off">
+          <label class="range">From <input type="date" id="from"></label>
+          <label class="range">To <input type="date" id="to"></label>
+          <select id="sort" aria-label="Sort">
+            <option value="new">Newest first</option>
+            <option value="old">Oldest first</option>
+          </select>
+          <button class="link-btn" id="clear">Clear</button>
+          <div class="chips" id="cat-chips"></div>
+        </div>
+        <p class="result-count" id="result-count"></p>
+        <div id="grid"></div>
+        <div id="sentinel"></div>
+      </section>
+    </main>
+
+    <footer class="foot">
+      <p><span aria-hidden="true">🔒</span> Your screenshots never leave your computer. This site has no server and no analytics.</p>
+      <p>A fan-made tool. Not affiliated with Jagex Ltd. or RuneLite. Old School RuneScape is a trademark of Jagex Ltd.</p>
+    </footer>
+
+    <!-- How-to: shown on the landing screen and in the "How it works" dialog. -->
+    <template id="howto-tpl">
+      <ol class="howto">
+        <li class="step">
+          <div class="mock mock-rl" aria-hidden="true">
+            <div class="rl-bar">
+              <span class="rl-ico"><svg viewBox="0 0 20 20"><circle cx="10" cy="10" r="6.5" fill="none" stroke="currentColor" stroke-width="1.8"/><circle cx="10" cy="10" r="2" fill="currentColor"/></svg></span>
+              <span class="rl-ico red"><svg viewBox="0 0 20 20"><rect x="4" y="3.5" width="9" height="13" rx="1" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M17 10H9m3-3-3 3 3 3" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></span>
+              <span class="rl-ico cam"><svg viewBox="0 0 20 20"><path d="M7 5.5 8 4h4l1 1.5h3a1.5 1.5 0 0 1 1.5 1.5v7.5A1.5 1.5 0 0 1 16 16H4a1.5 1.5 0 0 1-1.5-1.5V7A1.5 1.5 0 0 1 4 5.5z" fill="currentColor"/><circle cx="10" cy="10.5" r="3" fill="#232323"/></svg></span>
+              <span class="rl-ico"><svg viewBox="0 0 20 20"><path d="m8 5 5 5-5 5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></span>
+              <svg class="cursor" viewBox="0 0 16 22" width="14" height="20"><path d="M1 1v17l4.5-4.2 3 6.6 2.6-1.2-3-6.5H14z" fill="#fff" stroke="#000" stroke-width="1.2" stroke-linejoin="round"/></svg>
+              <span class="rl-tag">right-click</span>
+            </div>
+            <div class="rl-menu">Open screenshot folder…</div>
+          </div>
+          <h3><span class="n">1</span>Open your screenshot folder</h3>
+          <p>In RuneLite, <b>right-click the camera button</b> at the top right of the window and choose <b>Open screenshot folder…</b></p>
+        </li>
+        <li class="step">
+          <div class="mock mock-drag" aria-hidden="true">
+            <div class="win">
+              <div class="win-bar"><i></i><i></i><i></i><span>screenshots</span></div>
+              <div class="win-row sel"><span class="fold"></span>YourName</div>
+              <div class="win-row"><span class="fold"></span>YourName-Leagues</div>
+              <div class="win-row"><span class="fold"></span>MyAltAccount</div>
+            </div>
+            <div class="mini-app">
+              <div class="mini-bar"><img src="assets/logo.svg" alt="" width="12" height="12"></div>
+              <div class="mini-zone">Drop here</div>
+            </div>
+            <div class="ghost"><span class="fold"></span>YourName
+              <svg class="cursor" viewBox="0 0 16 22" width="12" height="17"><path d="M1 1v17l4.5-4.2 3 6.6 2.6-1.2-3-6.5H14z" fill="#fff" stroke="#000" stroke-width="1.2" stroke-linejoin="round"/></svg>
+            </div>
+          </div>
+          <h3><span class="n">2</span>Drag your username folder here</h3>
+          <p>RuneLite keeps one folder per character. Drag yours onto this page, or drag the whole <code>screenshots</code> folder to see every account.</p>
+        </li>
+        <li class="step">
+          <div class="mock mock-private" aria-hidden="true">
+            <div class="pc">
+              <svg viewBox="0 0 48 48" width="44" height="44"><rect x="5" y="8" width="38" height="25" rx="3" fill="none" stroke="currentColor" stroke-width="2.4"/><path d="M17 40h14M24 33v7" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/><rect x="18" y="18" width="12" height="9" rx="1.5" fill="currentColor"/><path d="M20.5 18v-2.5a3.5 3.5 0 0 1 7 0V18" fill="none" stroke="currentColor" stroke-width="2.2"/></svg>
+            </div>
+            <div class="no-cloud">
+              <svg viewBox="0 0 48 48" width="40" height="40"><path d="M14 34h21a8 8 0 0 0 1-15.9A11 11 0 0 0 15 16a9 9 0 0 0-1 18z" fill="none" stroke="currentColor" stroke-width="2.4"/><path d="M8 42 40 8" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"/></svg>
+            </div>
+          </div>
+          <h3><span class="n">3</span>Nothing is uploaded</h3>
+          <p>Your browser reads the images straight from your disk. There's no server, no account and no analytics. Thumbnails are cached in your browser so the next visit is quick.</p>
+        </li>
+      </ol>
+      <p class="howto-note">Chrome and Edge can remember the folder, so new screenshots appear next time you open the page. In Safari and Firefox, drag it in again each visit.</p>
+    </template>
+
+    <dialog id="help" class="help" aria-labelledby="help-title">
+      <header class="help-h">
+        <h2 id="help-title">How it works</h2>
+        <button class="help-close" data-act="help-close" aria-label="Close">✕</button>
+      </header>
+      <div class="howto-host"></div>
+      <footer class="help-f">
+        <span class="sub" id="cache-info"></span>
+        <button class="link-btn" data-act="clear-cache">Clear cached thumbnails</button>
+      </footer>
+    </dialog>
+
+    <dialog id="lightbox" aria-label="Screenshot viewer">
+      <button class="lb-close" aria-label="Close">✕</button>
+      <button class="lb-nav lb-prev" aria-label="Previous">‹</button>
+      <figure>
+        <img id="lb-img" alt="">
+        <figcaption id="lb-cap"></figcaption>
+      </figure>
+      <button class="lb-nav lb-next" aria-label="Next">›</button>
+    </dialog>
+
+    <div id="tooltip" role="tooltip" hidden></div>
+    <div id="drop-overlay" hidden><div>Drop to load screenshots<span>Nothing leaves your computer</span></div></div>
+    <input type="file" id="folder-input" webkitdirectory multiple hidden>
+  </div>
+  <script type="module" src="assets/app.js"></script>
+</body>
+</html>

@@ -1,0 +1,8 @@
+{
+  "sourceRoot": "~/.runelite/screenshots",
+  "accounts": ["whalesfe", "2069"],
+  "excludeCategories": ["Trades", "bank"],
+  "outDir": "docs",
+  "thumb": { "width": 480, "quality": 70 },
+  "full": { "width": 1600, "quality": 80 }
+}
