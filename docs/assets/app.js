@@ -63,6 +63,8 @@ new MutationObserver((ms) => {
 const lastDayOfMonth = (k) => `${k}-${pad(new Date(+k.slice(0, 4), +k.slice(5, 7), 0).getDate())}`;
 
 // ---------- State (mirrors the hash) ----------
+const NONE = "-"; // cat=- in the URL: no categories selected
+let gCats = [];   // categories shown as chips for the current account
 const state = { view: "dashboard", acct: "all", q: "", cats: [], from: "", to: "", sort: "new", shot: "", series: "" };
 const DEFAULTS = { ...state };
 
@@ -473,8 +475,17 @@ function renderMore() {
 function renderGallery() {
   const base = byAccount();
   const cats = [...countBy(base, (i) => i.category)].sort((a, b) => b[1] - a[1]);
+  gCats = cats.map(([c]) => c);
+  const on = (c) => !state.cats.length || state.cats.includes(c);
+  const shown = gCats.filter(on).length;
+  $("#cat-bulk").innerHTML =
+    `<span class="cat-count">${shown === gCats.length ? "All" : shown} of ${gCats.length} categories</span>` +
+    `<button class="link-btn" data-bulk="all" ${shown === gCats.length ? "disabled" : ""}>Select all</button>` +
+    `<button class="link-btn" data-bulk="none" ${shown === 0 ? "disabled" : ""}>Select none</button>` +
+    `<button class="link-btn" data-bulk="invert" ${shown === gCats.length || shown === 0 ? "disabled" : ""}>Invert</button>` +
+    `<span class="cat-hint">Alt-click a category to show only that one</span>`;
   $("#cat-chips").innerHTML = cats.map(([c, n]) =>
-    `<button class="chip" data-cat="${esc(c)}" aria-pressed="${state.cats.includes(c)}"><i class="swatch" style="background:${color(group(c))}"></i>${esc(c)} <span class="n">${n}</span></button>`).join("");
+    `<button class="chip" data-cat="${esc(c)}" aria-pressed="${on(c)}" title="Alt-click: show only ${esc(c)}"><i class="swatch" style="background:${color(group(c))}"></i>${esc(c)} <span class="n">${n}</span></button>`).join("");
   const q = $("#q");
   if (document.activeElement !== q) q.value = state.q;
   $("#from").value = state.from.slice(0, 10);
@@ -483,7 +494,11 @@ function renderGallery() {
 
   gList = galleryItems();
   const bits = [];
-  if (state.cats.length) bits.push(state.cats.join(", "));
+  if (state.cats.includes(NONE)) bits.push("no categories");
+  else if (state.cats.length) {
+    const off = gCats.filter((c) => !state.cats.includes(c));
+    bits.push(off.length && off.length < state.cats.length ? `all except ${off.join(", ")}` : state.cats.join(", "));
+  }
   if (state.from && state.from === state.to) bits.push(fmtDate(new Date(state.from + "T12:00")));
   else if (state.from || state.to) bits.push(`${state.from ? state.from.replace("T", " ") : "start"} → ${state.to ? state.to.replace("T", " ") : "now"}`);
   if (state.q) bits.push(`“${state.q}”`);
@@ -505,11 +520,28 @@ new IntersectionObserver((es) => {
 
 let qTimer;
 $("#q").addEventListener("input", (e) => { clearTimeout(qTimer); qTimer = setTimeout(() => navigate({ q: e.target.value.trim() }, { replace: true }), 150); });
+// Category selection: an empty list means every category; NONE means none.
+// Chips start all on, so one click hides a category; alt-click shows only it.
+const setCats = (sel) => {
+  const keep = gCats.filter((c) => sel.has(c));
+  navigate({ cats: keep.length === gCats.length ? [] : keep.length ? keep : [NONE] }, { replace: true });
+};
 $("#cat-chips").addEventListener("click", (e) => {
   const c = e.target.closest(".chip")?.dataset.cat;
   if (!c) return;
-  const cats = state.cats.includes(c) ? state.cats.filter((x) => x !== c) : [...state.cats, c];
-  navigate({ cats }, { replace: true });
+  if (e.altKey) return setCats(new Set([c]));
+  const sel = new Set(state.cats.length ? state.cats : gCats);
+  sel.has(c) ? sel.delete(c) : sel.add(c);
+  setCats(sel);
+});
+$("#cat-bulk").addEventListener("click", (e) => {
+  const act = e.target.closest("[data-bulk]")?.dataset.bulk;
+  if (act === "all") setCats(new Set(gCats));
+  else if (act === "none") setCats(new Set());
+  else if (act === "invert") {
+    const cur = new Set(state.cats.length ? state.cats : gCats);
+    setCats(new Set(gCats.filter((c) => !cur.has(c))));
+  }
 });
 $("#from").addEventListener("change", (e) => navigate({ from: e.target.value }, { replace: true }));
 $("#to").addEventListener("change", (e) => navigate({ to: e.target.value }, { replace: true }));
