@@ -21,6 +21,9 @@ After a reload the dashboard and gallery come straight back; drop the folder
 again to see full-size images or pick up new screenshots. *Close* removes the
 saved list, and *How it works → Clear cached thumbnails* removes the thumbnails.
 
+Star any screenshot (or press **F** in the viewer) to add it to the **Favorites**
+tab. Favorites are kept in this browser and survive reloads and rescans.
+
 ## Hosting on GitHub Pages
 
 The site is `docs/`. It has no build step and no dependencies.

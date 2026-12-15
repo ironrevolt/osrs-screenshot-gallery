@@ -67,12 +67,38 @@ const NONE = "-"; // cat=- in the URL: no categories selected
 let gCats = [];   // categories shown as chips for the current account
 const state = { view: "dashboard", acct: "all", q: "", cats: [], from: "", to: "", sort: "new", shot: "", series: "" };
 const DEFAULTS = { ...state };
+const GRID_VIEWS = new Set(["gallery", "favorites"]); // views that use the filterable grid
+const isGrid = (v) => GRID_VIEWS.has(v);
+
+// ---------- Favorites (kept in this browser, by screenshot id) ----------
+// Ids come from account/category/filename, so a favorite sticks across reloads,
+// rescans, the saved copy and the published set.
+const FAV_KEY = "osrs-favorites";
+const FAVS = new Set((() => { try { return JSON.parse(localStorage.getItem(FAV_KEY)) || []; } catch { return []; } })());
+const isFav = (id) => FAVS.has(id);
+const STAR = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.2l2.7 5.5 6 .9-4.35 4.25 1 6L12 17l-5.4 2.85 1-6L3.3 9.6l6-.9z"/></svg>`;
+const starBtn = (id, extra = "") =>
+  `<button class="fav${extra}" data-fav="${id}" aria-pressed="${isFav(id)}" aria-label="${isFav(id) ? "Remove from favorites" : "Add to favorites"}" title="${isFav(id) ? "Remove from favorites" : "Add to favorites"} (F)">${STAR}</button>`;
+function toggleFav(id) {
+  isFav(id) ? FAVS.delete(id) : FAVS.add(id);
+  try { localStorage.setItem(FAV_KEY, JSON.stringify([...FAVS])); } catch {}
+  const on = isFav(id), label = on ? "Remove from favorites" : "Add to favorites";
+  root.querySelectorAll(`[data-fav="${id}"]`).forEach((b) => {
+    b.setAttribute("aria-pressed", String(on)); b.setAttribute("aria-label", label); b.title = `${label} (F)`;
+    b.closest(".shot-wrap")?.classList.toggle("unfaved", state.view === "favorites" && !on);
+  });
+  renderFavCount();
+}
+function renderFavCount() {
+  const n = byAccount().filter((i) => isFav(i.id)).length;
+  $("#fav-count").textContent = n ? fmtNum(n) : "";
+}
 
 function readHash() {
   const [path, qs = ""] = location.hash.replace(/^#\/?/, "").split("?");
   const p = new URLSearchParams(qs);
   Object.assign(state, DEFAULTS, {
-    view: path === "gallery" ? "gallery" : "dashboard",
+    view: GRID_VIEWS.has(path) ? path : "dashboard",
     acct: p.get("acct") || "all",
     q: p.get("q") || "",
     cats: (p.get("cat") || "").split(",").filter(Boolean),
@@ -86,7 +112,7 @@ function readHash() {
 function hashFor(s) {
   const p = new URLSearchParams();
   if (s.acct !== "all") p.set("acct", s.acct);
-  if (s.view === "gallery") {
+  if (isGrid(s.view)) {
     if (s.q) p.set("q", s.q);
     if (s.cats.length) p.set("cat", s.cats.join(","));
     if (s.from) p.set("from", s.from);
@@ -125,10 +151,11 @@ function prepare(items, accounts, now) {
   ACCOUNTS = accounts ?? [...countBy(ALL, (i) => i.account)].sort((a, b) => b[1] - a[1]).map(([a]) => a);
 }
 const byAccount = () => (state.acct === "all" ? ALL : ALL.filter((i) => i.account === state.acct));
+const favBase = () => (state.view === "favorites" ? byAccount().filter((i) => isFav(i.id)) : byAccount());
 function galleryItems() {
   const tokens = state.q.toLowerCase().split(/\s+/).filter(Boolean);
   const cats = new Set(state.cats);
-  const out = byAccount().filter((i) =>
+  const out = favBase().filter((i) =>
     (!cats.size || cats.has(i.category)) &&
     (!state.from || i.ts >= state.from) &&
     (!state.to || i.ts.slice(0, state.to.length) <= state.to) &&
@@ -450,8 +477,8 @@ function renderDashboard() {
 let gList = [], gShown = 0, gMonthCounts = new Map(), gCurrentGrid = null;
 const PAGE = 60;
 const card = (i) =>
-  `<button class="shot" data-id="${i.id}">${img(i, `alt="${esc(title(i))}"`)}` +
-  `<div class="cap"><div class="title">${esc(title(i))}</div><div class="meta"><i class="dot" style="background:${color(i.group)}"></i>${esc(i.category)}${badge(i) ? ` <span class="badge">${esc(badge(i))}</span>` : ""}<span style="margin-left:auto">${MON[i.d.getMonth()]} ${i.d.getDate()}</span></div></div></button>`;
+  `<div class="shot-wrap">${starBtn(i.id)}<button class="shot" data-id="${i.id}">${img(i, `alt="${esc(title(i))}"`)}` +
+  `<div class="cap"><div class="title">${esc(title(i))}</div><div class="meta"><i class="dot" style="background:${color(i.group)}"></i>${esc(i.category)}${badge(i) ? ` <span class="badge">${esc(badge(i))}</span>` : ""}<span style="margin-left:auto">${MON[i.d.getMonth()]} ${i.d.getDate()}</span></div></div></button></div>`;
 
 // Appends the next page of cards, starting a new month heading + grid whenever
 // the month changes.
@@ -473,7 +500,8 @@ function renderMore() {
 }
 
 function renderGallery() {
-  const base = byAccount();
+  const base = favBase();
+  renderFavCount();
   const cats = [...countBy(base, (i) => i.category)].sort((a, b) => b[1] - a[1]);
   gCats = cats.map(([c]) => c);
   const on = (c) => !state.cats.length || state.cats.includes(c);
@@ -504,18 +532,23 @@ function renderGallery() {
   if (state.q) bits.push(`“${state.q}”`);
   $("#result-count").textContent = `${plural(gList.length, "screenshot")}${bits.length ? " · " + bits.join(" · ") : ""}`;
 
-  $("#grid").innerHTML = gList.length ? "" : `<p class="empty">Nothing matches. Try clearing the filters.</p>`;
+  $("#grid").innerHTML = gList.length ? ""
+    : state.view === "favorites" && !base.length
+      ? `<div class="empty fav-empty">${STAR}<p><b>No favorites yet</b></p><p>Click the star on any screenshot, or press <kbd>F</kbd> while viewing one, and it will be kept here.</p></div>`
+      : `<p class="empty">Nothing matches. Try clearing the filters.</p>`;
   gShown = 0; gCurrentGrid = null;
   gMonthCounts = countBy(gList, (i) => i.month);
   renderMore();
 }
 
 $("#grid").addEventListener("click", (e) => {
+  const f = e.target.closest("[data-fav]");
+  if (f) { toggleFav(f.dataset.fav); return; }
   const b = e.target.closest(".shot");
   if (b) openShot(gList.find((i) => i.id === b.dataset.id), gList);
 });
 new IntersectionObserver((es) => {
-  if (es[0].isIntersecting && state.view === "gallery" && gShown < gList.length) renderMore();
+  if (es[0].isIntersecting && isGrid(state.view) && gShown < gList.length) renderMore();
 }, { rootMargin: "800px" }).observe($("#sentinel"));
 
 let qTimer;
@@ -564,7 +597,7 @@ function showShot() {
   im.removeAttribute("src");
   urlFor(i, "full").then((u) => { if (lbList[lbIdx] === i) { im.src = u; $("#lb-open").href = u; } });
   $("#lb-img").alt = title(i);
-  $("#lb-cap").innerHTML = `<div>${esc(title(i))}${badge(i) ? ` <span class="badge">${esc(badge(i))}</span>` : ""}</div>` +
+  $("#lb-cap").innerHTML = `<div>${starBtn(i.id, " lb-fav")} ${esc(title(i))}${badge(i) ? ` <span class="badge">${esc(badge(i))}</span>` : ""}</div>` +
     `<div class="when">${esc(i.category)} · ${esc(i.account)} · ${DOW[i.d.getDay()]}, ${fmtDate(i.d)} ${fmtTime(i.d)} · ${lbIdx + 1} of ${lbList.length} · <a href="${hashFor({ ...state, view: "gallery", q: "", cats: [], from: i.day, to: i.day, shot: "" })}">That day</a> · <a id="lb-open" target="_blank" rel="noopener">Open image</a></div>` +
     (source.saved ? `<div class="when">Preview from the saved copy. Drop your folder on the page for full size.</div>` : "");
   for (const k of [lbIdx - 1, lbIdx + 1]) if (lbList[k]) urlFor(lbList[k], "full").then((u) => (new Image().src = u));
@@ -578,7 +611,15 @@ lb.querySelector(".lb-next").onclick = () => step(1);
 lb.querySelector(".lb-close").onclick = () => lb.close();
 lb.addEventListener("click", (e) => { if (e.target === lb || e.target.tagName === "FIGURE") lb.close(); });
 lb.addEventListener("close", () => navigate({ shot: "" }, { replace: true, render: false }));
-lb.addEventListener("keydown", (e) => { if (e.key === "ArrowLeft") step(-1); if (e.key === "ArrowRight") step(1); });
+lb.addEventListener("keydown", (e) => {
+  if (e.key === "ArrowLeft") step(-1);
+  if (e.key === "ArrowRight") step(1);
+  if ((e.key === "f" || e.key === "F") && !e.metaKey && !e.ctrlKey && !e.altKey && lbList[lbIdx]) toggleFav(lbList[lbIdx].id);
+});
+lb.querySelector("figcaption").addEventListener("click", (e) => {
+  const f = e.target.closest("[data-fav]");
+  if (f) toggleFav(f.dataset.fav);
+});
 lb.querySelector("figcaption").addEventListener("click", (e) => { if (e.target.closest('a[href^="#"]')) lb.close(); });
 
 // ---------- Sources: published manifest or a local folder ----------
@@ -737,12 +778,13 @@ function render() {
   }
   root.querySelectorAll(".tabs a").forEach((a) => a.setAttribute("aria-selected", String(a.dataset.view === state.view)));
   $("#view-dashboard").hidden = state.view !== "dashboard";
-  $("#view-gallery").hidden = state.view !== "gallery";
+  $("#view-gallery").hidden = !isGrid(state.view);
+  $("#view-gallery").classList.toggle("is-fav", state.view === "favorites");
   root.querySelectorAll(".tabs a").forEach((a) => (a.href = hashFor({ ...state, view: a.dataset.view, shot: "" })));
-  if (state.view === "dashboard") renderDashboard(); else renderGallery();
+  if (state.view === "dashboard") { renderDashboard(); renderFavCount(); } else renderGallery();
   if (state.shot && !lb.open) {
     const item = BYID.get(state.shot);
-    openShot(item, state.view === "gallery" ? gList : byAccount());
+    openShot(item, isGrid(state.view) ? gList : byAccount());
   }
 }
 
