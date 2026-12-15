@@ -15,9 +15,11 @@ no server, no account and no analytics.
 2. Drag your username folder (or the whole `screenshots` folder) onto the page.
 
 Chrome and Edge remember the folder, so new screenshots appear on the next visit.
-Safari and Firefox can't keep folder access, so you drag it in again each time.
-Thumbnails are cached in the browser (IndexedDB). *How it works → Clear cached
-thumbnails* removes them.
+Safari and Firefox can't keep folder access. Instead the page keeps a saved copy:
+the list of screenshots and their thumbnails, stored in the browser (IndexedDB).
+After a reload the dashboard and gallery come straight back; drop the folder
+again to see full-size images or pick up new screenshots. *Close* removes the
+saved list, and *How it works → Clear cached thumbnails* removes the thumbnails.
 
 ## Hosting on GitHub Pages
 

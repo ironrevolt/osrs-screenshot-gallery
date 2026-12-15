@@ -479,7 +479,7 @@ function renderGallery() {
   const on = (c) => !state.cats.length || state.cats.includes(c);
   const shown = gCats.filter(on).length;
   $("#cat-bulk").innerHTML =
-    `<span class="cat-count">${shown === gCats.length ? "All" : shown} of ${gCats.length} categories</span>` +
+    `<span class="cat-count">${shown === gCats.length ? "All" : shown} of ${gCats.length} ${gCats.length === 1 ? "category" : "categories"}</span>` +
     `<button class="link-btn" data-bulk="all" ${shown === gCats.length ? "disabled" : ""}>Select all</button>` +
     `<button class="link-btn" data-bulk="none" ${shown === 0 ? "disabled" : ""}>Select none</button>` +
     `<button class="link-btn" data-bulk="invert" ${shown === gCats.length || shown === 0 ? "disabled" : ""}>Invert</button>` +
@@ -565,7 +565,8 @@ function showShot() {
   urlFor(i, "full").then((u) => { if (lbList[lbIdx] === i) { im.src = u; $("#lb-open").href = u; } });
   $("#lb-img").alt = title(i);
   $("#lb-cap").innerHTML = `<div>${esc(title(i))}${badge(i) ? ` <span class="badge">${esc(badge(i))}</span>` : ""}</div>` +
-    `<div class="when">${esc(i.category)} · ${esc(i.account)} · ${DOW[i.d.getDay()]}, ${fmtDate(i.d)} ${fmtTime(i.d)} · ${lbIdx + 1} of ${lbList.length} · <a href="${hashFor({ ...state, view: "gallery", q: "", cats: [], from: i.day, to: i.day, shot: "" })}">That day</a> · <a id="lb-open" target="_blank" rel="noopener">Open image</a></div>`;
+    `<div class="when">${esc(i.category)} · ${esc(i.account)} · ${DOW[i.d.getDay()]}, ${fmtDate(i.d)} ${fmtTime(i.d)} · ${lbIdx + 1} of ${lbList.length} · <a href="${hashFor({ ...state, view: "gallery", q: "", cats: [], from: i.day, to: i.day, shot: "" })}">That day</a> · <a id="lb-open" target="_blank" rel="noopener">Open image</a></div>` +
+    (source.saved ? `<div class="when">Preview from the saved copy. Drop your folder on the page for full size.</div>` : "");
   for (const k of [lbIdx - 1, lbIdx + 1]) if (lbList[k]) urlFor(lbList[k], "full").then((u) => (new Image().src = u));
   lb.querySelector(".lb-prev").hidden = lbIdx === 0;
   lb.querySelector(".lb-next").hidden = lbIdx === lbList.length - 1;
@@ -589,8 +590,14 @@ function renderSource() {
   const el = $("#source");
   if (source.kind === "local") {
     el.innerHTML = `<span class="src-name" title="Read from your disk. Nothing is uploaded.">🔒 <b>${esc(source.name)}</b> · ${plural(ALL.length, "screenshot")}</span>` +
+      (source.saved
+        ? `<span class="saved-tag" title="Loaded from this browser's saved copy. Full-size images and new screenshots need the folder again.">saved copy</span>` +
+          (storedDir
+            ? `<button class="link-btn primary" data-act="reopen">Reopen folder</button>`
+            : `<button class="link-btn primary" data-act="choose" title="Or drag the folder onto the page">Load folder</button>`)
+        : "") +
       (source.handle ? `<button class="link-btn" data-act="rescan" title="Pick up new screenshots">Rescan</button>` : "") +
-      `<button class="link-btn" data-act="choose">Change folder</button>` +
+      (source.saved ? "" : `<button class="link-btn" data-act="choose">Change folder</button>`) +
       `<button class="link-btn" data-act="close">Close</button>`;
   } else if (source.kind === "published") {
     el.innerHTML = `<span class="src-name">Example set · ${plural(ALL.length, "screenshot")}</span>` +
@@ -629,10 +636,22 @@ async function loadLocal({ files, handle, name }) {
   local.resetImages();
   source = { kind: "local", name, handle };
   if (handle) { local.saveHandle(handle); storedDir = null; }
+  local.saveIndex(name, items);
   prepare(items, null, new Date());
   if (state.acct !== "all" && !ACCOUNTS.includes(state.acct)) state.acct = "all";
   setStatus("");
   render();
+}
+
+// The saved copy of the last folder: list + cached thumbnails, no file access.
+async function loadSaved() {
+  const idx = await local.loadIndex().catch(() => null);
+  if (!idx?.items?.length) return false;
+  local.resetImages();
+  source = { kind: "local", name: idx.name, handle: null, saved: true };
+  prepare(idx.items, null, new Date());
+  if (state.acct !== "all" && !ACCOUNTS.includes(state.acct)) state.acct = "all";
+  return true;
 }
 
 async function openHandle(h) {
@@ -660,6 +679,7 @@ async function loadPublished() {
 
 async function closeFolder() {
   await local.forgetHandle();
+  await local.clearIndex();
   local.resetImages();
   source = { kind: "none" };
   storedDir = null;
@@ -761,12 +781,12 @@ addEventListener("resize", () => { clearTimeout(rT); rT = setTimeout(() => sourc
 addEventListener("hashchange", () => { readHash(); if (source.kind !== "none") render(); });
 
 // Startup: a remembered local folder wins if the browser still grants access;
-// otherwise the published set (if this deployment has one); otherwise the drop screen.
+// then the saved copy of the last folder; otherwise the published set (if this deployment has one); otherwise the drop screen.
 readHash();
 const stored = await local.storedHandle().catch(() => null);
 if (stored?.granted) await openHandle(stored.handle).catch(() => {});
 if (source.kind === "none") {
   if (stored && !stored.granted) storedDir = stored.handle;
-  await loadPublished();
+  if (!(await loadSaved())) await loadPublished();
 }
 render();

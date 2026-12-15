@@ -7,6 +7,10 @@
 //   re-grant permission, or none if the user chose "allow on every visit").
 // - Thumbnails are generated on demand and cached in IndexedDB, keyed by
 //   path + size + mtime, so later visits don't decode the 3 MB PNGs again.
+// - The list of screenshots is saved too, so after a reload (or in browsers
+//   that can't remember folders, like Firefox and Safari) the dashboard and
+//   gallery come back from that saved copy. Only full-size images need the
+//   folder again; until then the lightbox shows the cached thumbnail.
 
 // ---------- Tiny IndexedDB wrapper ----------
 const DB = "osrs-gallery";
@@ -46,6 +50,24 @@ export async function regrant(h) {
 }
 export async function pickDirectory() {
   return window.showDirectoryPicker({ id: "osrs-screenshots", mode: "read" });
+}
+
+// ---------- Saved copy of the last folder ----------
+// Items are the parsed fields (account, category, subject, value, ts, id, key).
+export async function saveIndex(name, items) {
+  await kvSet("index", { name, savedAt: Date.now(), items: items.map(({ getFile, ...rest }) => rest) });
+}
+export const loadIndex = () => kvGet("index");
+export const clearIndex = () => kvDel("index");
+
+// path -> thumbnail cache key, so a saved copy can find thumbnails without the file.
+let thumbKeys, thumbKeysTimer;
+const getThumbKeys = async () => (thumbKeys ??= new Map(Object.entries((await kvGet("thumbKeys")) || {})));
+function rememberThumb(key, ck) {
+  if (thumbKeys.get(key) === ck) return;
+  thumbKeys.set(key, ck);
+  clearTimeout(thumbKeysTimer);
+  thumbKeysTimer = setTimeout(() => kvSet("thumbKeys", Object.fromEntries(thumbKeys)), 1000);
 }
 
 // ---------- Collecting files ----------
@@ -134,9 +156,17 @@ export function thumbURL(item) {
   if (thumbUrls.has(item.key)) return Promise.resolve(thumbUrls.get(item.key));
   if (pending.has(item.key)) return pending.get(item.key);
   const p = (async () => {
-    const file = await item.getFile();
-    const ck = `${item.key}|${file.size}|${file.lastModified}`;
-    let blob = await idb("thumbs", "readonly", (s) => s.get(ck)).catch(() => null);
+    await getThumbKeys();
+    let blob, ck;
+    if (!item.getFile) { // saved copy: cached thumbnail or nothing
+      ck = thumbKeys.get(item.key);
+      blob = ck && (await idb("thumbs", "readonly", (s) => s.get(ck)).catch(() => null));
+      if (!blob) { pending.delete(item.key); throw new Error("not cached"); }
+    }
+    const file = blob ? null : await item.getFile();
+    ck ??= `${item.key}|${file.size}|${file.lastModified}`;
+    blob ??= await idb("thumbs", "readonly", (s) => s.get(ck)).catch(() => null);
+    rememberThumb(item.key, ck);
     if (!blob) {
       await slot();
       try { blob = await encodeThumb(file); } finally { release(); }
@@ -154,6 +184,7 @@ export function thumbURL(item) {
 // Full-size originals: keep a handful of object URLs alive, revoke the rest.
 const fullUrls = new Map();
 export async function fullURL(item) {
+  if (!item.getFile) return thumbURL(item); // saved copy: best we have
   if (fullUrls.has(item.key)) {
     const u = fullUrls.get(item.key);
     fullUrls.delete(item.key); fullUrls.set(item.key, u);
@@ -177,4 +208,5 @@ export function resetImages() {
 export const thumbCacheCount = () => idb("thumbs", "readonly", (s) => s.count()).catch(() => 0);
 export async function clearThumbCache() {
   await idb("thumbs", "readwrite", (s) => s.clear()).catch(() => {});
+  thumbKeys = new Map(); await kvDel("thumbKeys");
 }
